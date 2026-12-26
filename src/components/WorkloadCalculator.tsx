@@ -5,6 +5,9 @@ import { useEffect, useState } from "react";
 import { AI_MODELS } from "../lib/models";
 import { optimizeWorkload } from "../lib/cost-engine";
 import RecommendationPanel from "./RecommendationPanel";
+import AIWorkloadInput, {
+  type ExtractedWorkload,
+} from "./AIWorkloadInput";
 
 import type {
   Workload,
@@ -35,8 +38,13 @@ export default function WorkloadCalculator() {
   >(null);
 
   const [error, setError] = useState("");
+  const [workloadName, setWorkloadName] =
+    useState("My AI workload");
 
-  // Restore saved workload.
+  const [reviewMessage, setReviewMessage] =
+    useState("");
+
+  // Restore saved calculator values
   useEffect(() => {
     const timer = window.setTimeout(() => {
       try {
@@ -51,7 +59,7 @@ export default function WorkloadCalculator() {
           });
         }
       } catch {
-        // Use default values if saved data is unavailable.
+        // Use default values if storage is unavailable.
       }
 
       setReady(true);
@@ -60,7 +68,7 @@ export default function WorkloadCalculator() {
     return () => window.clearTimeout(timer);
   }, []);
 
-  // Save workload whenever inputs change.
+  // Save calculator values automatically
   useEffect(() => {
     if (ready) {
       try {
@@ -69,7 +77,7 @@ export default function WorkloadCalculator() {
           JSON.stringify(form)
         );
       } catch {
-        // Calculator remains usable without local storage.
+        // Calculator remains usable without storage.
       }
     }
   }, [form, ready]);
@@ -106,10 +114,9 @@ export default function WorkloadCalculator() {
       currency: "USD",
     });
 
-  // Build workload from form values.
   const workload: Workload = {
     id: "1",
-    name: "My AI workload",
+    name: workloadName,
     provider: currentModel.provider,
     modelId: currentModel.id,
     requestsPerMonth: form.requests,
@@ -121,128 +128,335 @@ export default function WorkloadCalculator() {
     batchablePercent: form.batchPercent,
   };
 
-  // Calculate optimization report.
+  // Apply Gemini extraction results
+  function handleAIExtraction(
+    data: ExtractedWorkload
+  ) {
+    const matchedModel = AI_MODELS.find(
+      (model) => model.id === data.modelId
+    );
+
+    const missingFields: string[] = [];
+
+    if (!matchedModel) {
+      missingFields.push("current model");
+    }
+
+    if (data.requestsPerMonth === null) {
+      missingFields.push("monthly requests");
+    }
+
+    if (data.inputTokens === null) {
+      missingFields.push("input tokens");
+    }
+
+    if (data.outputTokens === null) {
+      missingFields.push("output tokens");
+    }
+
+    if (data.taskType === null) {
+      missingFields.push("task type");
+    }
+
+    if (data.quality === null) {
+      missingFields.push("quality requirement");
+    }
+
+    if (data.repeatedPrefixPercent === null) {
+      missingFields.push("prompt caching");
+    }
+
+    if (data.batchablePercent === null) {
+      missingFields.push("batch processing");
+    }
+
+    setForm((previous) => ({
+      ...previous,
+
+      currentId:
+        matchedModel?.id ?? previous.currentId,
+
+      requests:
+        data.requestsPerMonth ?? previous.requests,
+
+      inputTokens:
+        data.inputTokens ?? previous.inputTokens,
+
+      outputTokens:
+        data.outputTokens ?? previous.outputTokens,
+
+      taskType:
+        data.taskType ?? previous.taskType,
+
+      quality:
+        data.quality ?? previous.quality,
+
+      cachePercent:
+        data.repeatedPrefixPercent ??
+        previous.cachePercent,
+
+      batchPercent:
+        data.batchablePercent ??
+        previous.batchPercent,
+    }));
+
+    setWorkloadName(
+      data.name || "My AI workload"
+    );
+
+    setResult(null);
+    setError("");
+
+    if (missingFields.length > 0) {
+      setReviewMessage(
+        `AI extraction completed. Previous values were retained for: ${missingFields.join(
+          ", "
+        )}. Please confirm these fields and your alternative model before calculating.`
+      );
+    } else {
+      setReviewMessage(
+        "AI extraction completed. Review the extracted values, quality requirement and alternative model before calculating."
+      );
+    }
+  }
+
+  // Calculate workload optimization
   function calculate() {
     try {
       setError("");
 
-      const report = optimizeWorkload(
+      const values = [
+        form.requests,
+        form.inputTokens,
+        form.outputTokens,
+      ];
+
+      if (
+        values.some(
+          (value) =>
+            !Number.isFinite(value) ||
+            value < 0 ||
+            !Number.isInteger(value)
+        )
+      ) {
+        throw new Error(
+          "Enter valid non-negative whole numbers."
+        );
+      }
+
+      if (
+        form.requests > 1000000000 ||
+        form.inputTokens > 10000000 ||
+        form.outputTokens > 10000000
+      ) {
+        throw new Error(
+          "Workload values exceed supported limits."
+        );
+      }
+
+      const calculated = optimizeWorkload(
         workload,
         currentModel,
         alternativeModel
       );
 
-      setResult(report);
-    } catch {
+      setResult(calculated);
+    } catch (err) {
       setResult(null);
 
       setError(
-        "Please check your workload values and try again."
+        err instanceof Error
+          ? err.message
+          : "Please check your workload values."
       );
     }
   }
 
-  return (
-    <div className="mt-8 border-t border-slate-700 pt-8">
+  function resetCalculator() {
+    setForm({ ...initialForm });
+    setResult(null);
+    setError("");
+    setReviewMessage("");
+    setWorkloadName("My AI workload");
+  }
 
-      <h3 className="text-2xl font-bold">
+  const maximumCost = result
+    ? Math.max(
+        result.currentMonthlyCost,
+        result.optimizedMonthlyCost,
+        1
+      )
+    : 1;
+
+  return (
+    <div className="mt-8 border-t border-slate-800 pt-8">
+
+      {/* AI Workload Extraction */}
+
+      <AIWorkloadInput
+        onExtract={handleAIExtraction}
+      />
+
+      {reviewMessage && (
+        <div
+          role="status"
+          className="mb-6 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-sm text-emerald-300"
+        >
+          {reviewMessage}
+        </div>
+      )}
+
+      {/* Manual Workload Calculator */}
+
+      <h3 className="text-2xl font-bold text-white">
         AI Workload Optimizer
       </h3>
 
       <p className="mt-2 text-sm text-slate-400">
-        Compare AI models, discover optimization
-        opportunities and explore intelligent
-        recommendations.
+        Review your workload, compare AI models and
+        discover potential cost savings.
       </p>
 
       <form
-        className="mt-6"
-        onSubmit={(event) => {
-          event.preventDefault();
+        onSubmit={(e) => {
+          e.preventDefault();
           calculate();
         }}
+        className="mt-6 space-y-6"
       >
+
+        {/* Workload Name */}
+
+        <label className="block text-sm font-medium text-slate-300">
+          Workload Name
+
+          <input
+            type="text"
+            value={workloadName}
+            maxLength={150}
+            onChange={(e) => {
+              setWorkloadName(e.target.value);
+              setResult(null);
+            }}
+            className={inputClass}
+          />
+        </label>
 
         {/* Model Selection */}
 
         <div className="grid gap-5 md:grid-cols-2">
 
           <div>
-            <label htmlFor="current-model">
+            <label className="block text-sm font-medium text-slate-300">
               Current AI Model
+
+              <select
+                value={form.currentId}
+                onChange={(e) =>
+                  update("currentId", e.target.value)
+                }
+                className={inputClass}
+              >
+                {AI_MODELS.map((model) => (
+                  <option
+                    key={model.id}
+                    value={model.id}
+                  >
+                    {model.provider} - {model.name}
+                  </option>
+                ))}
+              </select>
             </label>
 
-            <select
-              id="current-model"
-              value={currentModel.id}
-              onChange={(event) =>
-                update("currentId", event.target.value)
-              }
-              className={inputClass}
-            >
-              {AI_MODELS.map((model) => (
-                <option key={model.id} value={model.id}>
-                  {model.provider} - {model.name}
-                </option>
-              ))}
-            </select>
+            <div className="mt-3 rounded-xl bg-slate-800/60 p-3 text-xs text-slate-400">
 
-            <p className="mt-2 text-sm text-slate-400">
-              Input: ${currentModel.inputPrice}/1M
-              {" | "}
-              Output: ${currentModel.outputPrice}/1M
-            </p>
+              <p>
+                Input: {money(currentModel.inputPrice)}
+                {" "}/ 1M tokens
+              </p>
 
-            <a
-              href={currentModel.pricingUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-sm text-emerald-400"
-            >
-              Pricing source
-            </a>
+              <p className="mt-1">
+                Output: {money(currentModel.outputPrice)}
+                {" "}/ 1M tokens
+              </p>
+
+              <a
+                href={currentModel.pricingUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-2 inline-block text-emerald-400 hover:underline"
+              >
+                View pricing source
+              </a>
+
+              <p className="mt-1">
+                Catalog date: {currentModel.checkedDate}
+              </p>
+            </div>
           </div>
 
           <div>
-            <label htmlFor="alternative-model">
+            <label className="block text-sm font-medium text-slate-300">
               Alternative AI Model
+
+              <select
+                value={form.alternativeId}
+                onChange={(e) =>
+                  update(
+                    "alternativeId",
+                    e.target.value
+                  )
+                }
+                className={inputClass}
+              >
+                {AI_MODELS.map((model) => (
+                  <option
+                    key={model.id}
+                    value={model.id}
+                  >
+                    {model.provider} - {model.name}
+                  </option>
+                ))}
+              </select>
             </label>
 
-            <select
-              id="alternative-model"
-              value={alternativeModel.id}
-              onChange={(event) =>
-                update("alternativeId", event.target.value)
-              }
-              className={inputClass}
-            >
-              {AI_MODELS.map((model) => (
-                <option key={model.id} value={model.id}>
-                  {model.provider} - {model.name}
-                </option>
-              ))}
-            </select>
+            <div className="mt-3 rounded-xl bg-slate-800/60 p-3 text-xs text-slate-400">
 
-            <p className="mt-2 text-sm text-slate-400">
-              Input: ${alternativeModel.inputPrice}/1M
-              {" | "}
-              Output: ${alternativeModel.outputPrice}/1M
-            </p>
+              <p>
+                Input:{" "}
+                {money(alternativeModel.inputPrice)}
+                {" "}/ 1M tokens
+              </p>
 
-            <a
-              href={alternativeModel.pricingUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-sm text-emerald-400"
-            >
-              Pricing source
-            </a>
+              <p className="mt-1">
+                Output:{" "}
+                {money(alternativeModel.outputPrice)}
+                {" "}/ 1M tokens
+              </p>
+
+              <a
+                href={alternativeModel.pricingUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mt-2 inline-block text-emerald-400 hover:underline"
+              >
+                View pricing source
+              </a>
+
+              <p className="mt-1">
+                Catalog date:{" "}
+                {alternativeModel.checkedDate}
+              </p>
+            </div>
           </div>
+        </div>
 
-          {/* Workload Inputs */}
+        {/* Usage Inputs */}
 
-          <label>
-            Monthly requests
+        <div className="grid gap-5 md:grid-cols-3">
+
+          <label className="block text-sm font-medium text-slate-300">
+            Monthly Requests
 
             <input
               type="number"
@@ -251,18 +465,18 @@ export default function WorkloadCalculator() {
               step="1"
               required
               value={form.requests}
-              onChange={(event) =>
+              onChange={(e) =>
                 update(
                   "requests",
-                  Number(event.target.value)
+                  Number(e.target.value)
                 )
               }
               className={inputClass}
             />
           </label>
 
-          <label>
-            Input tokens per request
+          <label className="block text-sm font-medium text-slate-300">
+            Input Tokens per Request
 
             <input
               type="number"
@@ -271,18 +485,18 @@ export default function WorkloadCalculator() {
               step="1"
               required
               value={form.inputTokens}
-              onChange={(event) =>
+              onChange={(e) =>
                 update(
                   "inputTokens",
-                  Number(event.target.value)
+                  Number(e.target.value)
                 )
               }
               className={inputClass}
             />
           </label>
 
-          <label>
-            Output tokens per request
+          <label className="block text-sm font-medium text-slate-300">
+            Output Tokens per Request
 
             <input
               type="number"
@@ -291,37 +505,41 @@ export default function WorkloadCalculator() {
               step="1"
               required
               value={form.outputTokens}
-              onChange={(event) =>
+              onChange={(e) =>
                 update(
                   "outputTokens",
-                  Number(event.target.value)
+                  Number(e.target.value)
                 )
               }
               className={inputClass}
             />
           </label>
 
-          {/* Task Type */}
+        </div>
 
-          <label>
+        {/* Task and Quality */}
+
+        <div className="grid gap-5 md:grid-cols-2">
+
+          <label className="block text-sm font-medium text-slate-300">
             Task Type
 
             <select
               value={form.taskType}
-              onChange={(event) =>
+              onChange={(e) =>
                 update(
                   "taskType",
-                  event.target.value as TaskType
+                  e.target.value as TaskType
                 )
               }
               className={inputClass}
             >
               <option value="chat">
-                Chat Assistant
+                Chat / Customer Support
               </option>
 
               <option value="classification">
-                Classification / Extraction
+                Classification
               </option>
 
               <option value="summarization">
@@ -333,40 +551,38 @@ export default function WorkloadCalculator() {
               </option>
 
               <option value="rag">
-                RAG / Q&A
+                Retrieval-Augmented Generation
               </option>
 
               <option value="agentic">
-                Agentic / Multi-step
+                Agentic AI
               </option>
             </select>
           </label>
 
-          {/* Quality Requirement */}
-
-          <label className="md:col-span-2">
+          <label className="block text-sm font-medium text-slate-300">
             Quality Requirement
 
             <select
               value={form.quality}
-              onChange={(event) =>
+              onChange={(e) =>
                 update(
                   "quality",
-                  event.target.value as QualityRequirement
+                  e.target.value as QualityRequirement
                 )
               }
               className={inputClass}
             >
               <option value="frontier">
-                Must stay frontier
+                Frontier Quality
               </option>
 
               <option value="balanced">
-                Good enough is fine
+                Balanced Quality and Cost
               </option>
 
               <option value="cheapest">
-                Cheapest that works
+                Lowest Possible Cost
               </option>
             </select>
           </label>
@@ -375,307 +591,372 @@ export default function WorkloadCalculator() {
 
         {/* Advanced Optimization */}
 
-        <div className="mt-8 rounded-2xl border border-slate-700 bg-slate-950 p-6">
+        <section className="rounded-2xl border border-slate-700 bg-slate-900 p-5">
 
-          <h4 className="text-xl font-bold text-emerald-400">
+          <h4 className="text-lg font-semibold text-white">
             Advanced Cost Optimization
           </h4>
+
+          <p className="mt-2 text-sm text-slate-400">
+            Configure additional cost-saving strategies.
+          </p>
 
           {/* Prompt Caching */}
 
           <div className="mt-6">
 
-            <div className="flex justify-between">
+            <label className="block text-sm text-slate-300">
 
-              <label htmlFor="cache">
-                Prompt Caching
-              </label>
+              <span className="flex justify-between">
+                <span>Repeated Prompt Prefix</span>
 
-              <span className="font-bold text-emerald-400">
-                {form.cachePercent}%
+                <span className="font-bold text-emerald-400">
+                  {form.cachePercent}%
+                </span>
               </span>
 
+              <input
+                type="range"
+                min="0"
+                max="100"
+                step="1"
+                value={form.cachePercent}
+                onChange={(e) =>
+                  update(
+                    "cachePercent",
+                    Number(e.target.value)
+                  )
+                }
+                className="mt-4 w-full accent-emerald-400"
+              />
+
+            </label>
+
+            <div className="mt-1 flex justify-between text-xs text-slate-500">
+              <span>0%</span>
+              <span>100%</span>
             </div>
 
-            <input
-              id="cache"
-              type="range"
-              min="0"
-              max="100"
-              step="5"
-              value={form.cachePercent}
-              onChange={(event) =>
-                update(
-                  "cachePercent",
-                  Number(event.target.value)
-                )
-              }
-              className="mt-4 w-full accent-emerald-400"
-            />
-
-            <p className="mt-2 text-sm text-slate-400">
-              Percentage of input tokens assumed to be
-              repeated and successfully served from cache.
-            </p>
-
-            <p className="mt-2 text-xs text-slate-400">
-              {alternativeModel.cacheReadPrice !== undefined
-                ? `Cache read price: $${alternativeModel.cacheReadPrice}/1M tokens`
-                : "Caching pricing is unavailable for this model."}
+            <p className="mt-3 text-xs text-slate-400">
+              {alternativeModel.cacheReadPrice !==
+              undefined
+                ? `Cached input price: ${money(
+                    alternativeModel.cacheReadPrice
+                  )} per million tokens.`
+                : "Caching pricing is unavailable for the selected alternative model."}
             </p>
 
           </div>
 
           {/* Batch Processing */}
 
-          <div className="mt-8">
+          <div className="mt-7">
 
-            <div className="flex justify-between">
+            <label className="block text-sm text-slate-300">
 
-              <label htmlFor="batch">
-                Batch Processing
-              </label>
+              <span className="flex justify-between">
+                <span>Batchable Requests</span>
 
-              <span className="font-bold text-emerald-400">
-                {form.batchPercent}%
+                <span className="font-bold text-emerald-400">
+                  {form.batchPercent}%
+                </span>
               </span>
 
+              <input
+                type="range"
+                min="0"
+                max="100"
+                step="1"
+                value={form.batchPercent}
+                onChange={(e) =>
+                  update(
+                    "batchPercent",
+                    Number(e.target.value)
+                  )
+                }
+                className="mt-4 w-full accent-emerald-400"
+              />
+
+            </label>
+
+            <div className="mt-1 flex justify-between text-xs text-slate-500">
+              <span>0%</span>
+              <span>100%</span>
             </div>
 
-            <input
-              id="batch"
-              type="range"
-              min="0"
-              max="100"
-              step="5"
-              value={form.batchPercent}
-              onChange={(event) =>
-                update(
-                  "batchPercent",
-                  Number(event.target.value)
-                )
-              }
-              className="mt-4 w-full accent-emerald-400"
-            />
-
-            <p className="mt-2 text-sm text-slate-400">
-              Percentage of requests that can be
-              processed asynchronously.
-            </p>
-
-            <p className="mt-2 text-xs text-slate-400">
-              {alternativeModel.batchDiscount !== undefined
-                ? `Available batch discount: ${alternativeModel.batchDiscount * 100}%`
-                : "Batch discount pricing is unavailable for this model."}
+            <p className="mt-3 text-xs text-slate-400">
+              {alternativeModel.batchDiscount !==
+              undefined
+                ? `Batch processing discount: ${
+                    alternativeModel.batchDiscount * 100
+                  }%.`
+                : "Batch pricing is unavailable for the selected alternative model."}
             </p>
 
           </div>
 
-          <p className="mt-5 text-xs text-slate-400">
-            The engine selects the larger supported
-            caching or batch discount rather than adding
-            both together.
+          <p className="mt-5 rounded-lg bg-slate-800 p-3 text-xs text-slate-400">
+            The optimizer uses the larger supported
+            caching or batch discount instead of
+            combining both. Caching estimates assume
+            successful cache hits and exclude cache
+            creation and storage charges.
           </p>
+
+        </section>
+
+        {/* Calculate and Reset */}
+
+        <div className="flex flex-col gap-3 sm:flex-row">
+
+          <button
+            type="submit"
+            className="flex-1 rounded-xl bg-emerald-400 px-6 py-3 font-bold text-slate-950 transition hover:bg-emerald-300"
+          >
+            Calculate Optimized Savings
+          </button>
+
+          <button
+            type="button"
+            onClick={resetCalculator}
+            className="rounded-xl border border-slate-700 px-6 py-3 font-semibold text-slate-300 transition hover:bg-slate-800"
+          >
+            Reset Calculator
+          </button>
 
         </div>
 
-        {/* Action Buttons */}
-
-        <button
-          type="submit"
-          className="mt-6 w-full rounded-xl bg-emerald-400 p-4 font-bold text-slate-950 hover:bg-emerald-300"
-        >
-          Calculate Optimized Savings
-        </button>
-
-        <button
-          type="button"
-          onClick={() => {
-            setForm(initialForm);
-            setResult(null);
-            setError("");
-          }}
-          className="mt-3 w-full rounded-xl border border-slate-700 p-3 text-slate-300 hover:bg-slate-800"
-        >
-          Reset Workload
-        </button>
-
-        {error && (
-          <p role="alert" className="mt-4 text-red-400">
-            {error}
-          </p>
-        )}
-
       </form>
 
-      {/* Results Dashboard */}
+      {/* Error Message */}
+
+      {error && (
+        <div
+          role="alert"
+          className="mt-5 rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-red-300"
+        >
+          {error}
+        </div>
+      )}
+
+      {/* Optimization Results */}
 
       {result && (
-        <div aria-live="polite" className="mt-10">
+        <section
+          aria-live="polite"
+          className="mt-10 space-y-8"
+        >
 
-          <h3 className="text-3xl font-bold">
-            Your Optimization Report
-          </h3>
+          <div>
+            <h3 className="text-2xl font-bold text-white">
+              Optimization Report
+            </h3>
 
-          <div className="mt-6 grid gap-4 md:grid-cols-2">
+            <p className="mt-2 text-sm text-slate-400">
+              Estimated costs and potential savings for{" "}
+              {workloadName}.
+            </p>
+          </div>
 
-            {[
-              {
-                label: "Current Monthly Cost",
-                value: result.currentMonthlyCost,
-              },
-              {
-                label: "Optimized Monthly Cost",
-                value: result.optimizedMonthlyCost,
-              },
-              {
-                label: "Monthly Savings",
-                value: result.monthlySavings,
-              },
-              {
-                label: "Annual Savings",
-                value: result.annualSavings,
-              },
-            ].map((item) => (
-              <div
-                key={item.label}
-                className="rounded-xl border border-slate-700 bg-slate-950 p-5"
+          {/* Summary Cards */}
+
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+
+            <div className="rounded-2xl border border-slate-700 bg-slate-900 p-5">
+
+              <p className="text-sm text-slate-400">
+                Current Monthly Cost
+              </p>
+
+              <p className="mt-3 text-2xl font-bold text-white">
+                {money(result.currentMonthlyCost)}
+              </p>
+
+            </div>
+
+            <div className="rounded-2xl border border-slate-700 bg-slate-900 p-5">
+
+              <p className="text-sm text-slate-400">
+                Optimized Monthly Cost
+              </p>
+
+              <p className="mt-3 text-2xl font-bold text-white">
+                {money(result.optimizedMonthlyCost)}
+              </p>
+
+            </div>
+
+            <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-5">
+
+              <p className="text-sm text-slate-400">
+                Monthly Savings
+              </p>
+
+              <p
+                className={`mt-3 text-2xl font-bold ${
+                  result.monthlySavings >= 0
+                    ? "text-emerald-400"
+                    : "text-red-400"
+                }`}
               >
+                {money(result.monthlySavings)}
+              </p>
 
-                <p className="text-sm text-slate-400">
-                  {item.label}
-                </p>
+            </div>
 
-                <p
-                  className={`mt-2 text-3xl font-bold ${
-                    item.value < 0
-                      ? "text-red-400"
-                      : "text-emerald-400"
-                  }`}
-                >
-                  {money(item.value)}
-                </p>
+            <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-5">
 
-              </div>
-            ))}
+              <p className="text-sm text-slate-400">
+                Annual Savings
+              </p>
+
+              <p
+                className={`mt-3 text-2xl font-bold ${
+                  result.annualSavings >= 0
+                    ? "text-emerald-400"
+                    : "text-red-400"
+                }`}
+              >
+                {money(result.annualSavings)}
+              </p>
+
+            </div>
 
           </div>
 
           {/* Cost Comparison Chart */}
 
-          <div className="mt-6 rounded-xl border border-slate-700 bg-slate-950 p-6">
+          <div className="rounded-2xl border border-slate-700 bg-slate-900 p-6">
 
-            <h4 className="text-xl font-semibold">
+            <h4 className="text-lg font-bold text-white">
               Monthly Cost Comparison
             </h4>
 
-            {[
-              {
-                name: currentModel.name,
-                value: result.currentMonthlyCost,
-                color: "bg-blue-500",
-              },
-              {
-                name: alternativeModel.name,
-                value: result.optimizedMonthlyCost,
-                color: "bg-emerald-400",
-              },
-            ].map((item) => (
-              <div key={item.color} className="mt-6">
+            <div className="mt-6">
 
-                <div className="mb-2 flex justify-between gap-3 text-sm">
+              <div className="flex justify-between gap-3 text-sm text-slate-300">
 
-                  <span>{item.name}</span>
+                <span>{currentModel.name}</span>
 
-                  <span>{money(item.value)}</span>
-
-                </div>
-
-                <div className="h-5 overflow-hidden rounded-full bg-slate-800">
-
-                  <div
-                    className={`h-full rounded-full ${item.color}`}
-                    style={{
-                      width: `${
-                        (item.value /
-                          Math.max(
-                            result.currentMonthlyCost,
-                            result.optimizedMonthlyCost,
-                            0.000001
-                          )) *
-                        100
-                      }%`,
-                    }}
-                  />
-
-                </div>
+                <span>
+                  {money(result.currentMonthlyCost)}
+                </span>
 
               </div>
-            ))}
+
+              <div className="mt-3 h-5 overflow-hidden rounded-full bg-slate-800">
+
+                <div
+                  className="h-full rounded-full bg-blue-500"
+                  style={{
+                    width: `${
+                      (result.currentMonthlyCost /
+                        maximumCost) *
+                      100
+                    }%`,
+                  }}
+                />
+
+              </div>
+
+            </div>
+
+            <div className="mt-6">
+
+              <div className="flex justify-between gap-3 text-sm text-slate-300">
+
+                <span>{alternativeModel.name}</span>
+
+                <span>
+                  {money(result.optimizedMonthlyCost)}
+                </span>
+
+              </div>
+
+              <div className="mt-3 h-5 overflow-hidden rounded-full bg-slate-800">
+
+                <div
+                  className="h-full rounded-full bg-emerald-400"
+                  style={{
+                    width: `${
+                      (result.optimizedMonthlyCost /
+                        maximumCost) *
+                      100
+                    }%`,
+                  }}
+                />
+
+              </div>
+
+            </div>
 
           </div>
 
           {/* Savings Breakdown */}
 
-          <div className="mt-6 rounded-xl border border-slate-700 bg-slate-950 p-6">
+          <div className="rounded-2xl border border-slate-700 bg-slate-900 p-6">
 
-            <h4 className="text-xl font-semibold">
+            <h4 className="text-lg font-bold text-white">
               Savings Breakdown
             </h4>
 
-            {[
-              {
-                label: "Model Switching",
-                value: result.downgradeSavings,
-              },
-              {
-                label: "Prompt Caching",
-                value: result.cachingSavings,
-              },
-              {
-                label: "Batch Processing",
-                value: result.batchSavings,
-              },
-            ].map((item) => (
-              <div
-                key={item.label}
-                className="flex justify-between border-b border-slate-800 py-4"
-              >
+            <div className="mt-5 space-y-4">
 
-                <span className="text-slate-300">
-                  {item.label}
-                </span>
+              {[
+                {
+                  name: "Model Switching",
+                  value: result.downgradeSavings,
+                },
+                {
+                  name: "Prompt Caching",
+                  value: result.cachingSavings,
+                },
+                {
+                  name: "Batch Processing",
+                  value: result.batchSavings,
+                },
+              ].map((item) => (
 
-                <span
-                  className={
-                    item.value < 0
-                      ? "font-bold text-red-400"
-                      : "font-bold text-emerald-400"
-                  }
+                <div
+                  key={item.name}
+                  className="flex items-center justify-between rounded-xl bg-slate-800 p-4"
                 >
-                  {money(item.value)}
-                </span>
 
-              </div>
-            ))}
+                  <span className="text-sm text-slate-300">
+                    {item.name}
+                  </span>
 
-            <p className="mt-4 text-xs text-slate-400">
-              Smart routing and committed capacity are
-              calculated separately in the recommendation
-              dashboard below to avoid double-counting.
-            </p>
+                  <span
+                    className={`font-semibold ${
+                      item.value >= 0
+                        ? "text-emerald-400"
+                        : "text-red-400"
+                    }`}
+                  >
+                    {money(item.value)}
+                  </span>
+
+                </div>
+
+              ))}
+
+            </div>
 
           </div>
 
-          {/* Optimization Summary */}
+          {/* Savings Percentage */}
 
-          <div className="mt-6 rounded-xl border border-slate-700 bg-slate-950 p-6 text-center">
+          <div className="rounded-2xl border border-slate-700 bg-slate-900 p-6 text-center">
+
+            <p className="text-sm text-slate-400">
+              Estimated Cost Impact
+            </p>
 
             <p
-              className={`text-4xl font-bold ${
-                result.monthlySavings < 0
-                  ? "text-red-400"
-                  : "text-emerald-400"
+              className={`mt-3 text-5xl font-bold ${
+                result.monthlySavings >= 0
+                  ? "text-emerald-400"
+                  : "text-red-400"
               }`}
             >
               {result.currentMonthlyCost === 0
@@ -685,71 +966,100 @@ export default function WorkloadCalculator() {
                   ).toFixed(1)}%`}
             </p>
 
-            <p className="mt-2 text-slate-300">
+            <p className="mt-3 text-slate-300">
               {result.monthlySavings > 0
-                ? "Potential cost reduction"
+                ? "Estimated cost reduction"
                 : result.monthlySavings < 0
                 ? "Estimated cost increase"
                 : "No cost difference"}
             </p>
 
-            <p className="mt-4 text-sm text-slate-400">
-              Selected strategy: {result.strategy}
+            <p className="mt-3 text-sm text-slate-400">
+              Strategy: {result.strategy}
             </p>
 
           </div>
 
-          {/* Intelligent Recommendation Dashboard */}
+          {/* Intelligent Recommendations */}
 
           <RecommendationPanel
-            currentModel={currentModel}
             workload={workload}
+            currentModel={currentModel}
           />
 
-          {/* Optimization Insights */}
+          {/* Business Insights */}
 
-          <div className="mt-6 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-6">
+          <div className="rounded-2xl border border-slate-700 bg-slate-900 p-6">
 
-            <h4 className="font-bold text-emerald-400">
-              Optimization Insights
+            <h4 className="text-lg font-bold text-white">
+              Business Insights
             </h4>
 
-            <p className="mt-3 text-slate-300">
-              {result.monthlySavings > 0
-                ? `Your selected alternative could save ${money(
-                    result.monthlySavings
-                  )} per month under the stated assumptions.`
-                : "The selected alternative does not reduce your estimated costs."}
-            </p>
+            <div className="mt-4 space-y-3 text-sm text-slate-300">
 
-            {result.monthlySavings > 1000 && (
-              <p className="mt-4 text-emerald-400">
-                Explore Meterline committed-capacity
-                options for additional potential savings.
+              {result.monthlySavings > 0 && (
+                <p>
+                  Your selected optimization could
+                  save approximately{" "}
+                  <strong className="text-emerald-400">
+                    {money(result.monthlySavings)}
+                  </strong>{" "}
+                  every month.
+                </p>
+              )}
+
+              {result.monthlySavings < 0 && (
+                <p className="text-amber-300">
+                  The selected alternative increases
+                  your estimated monthly cost.
+                  Consider another model.
+                </p>
+              )}
+
+              {result.currentMonthlyCost > 1000 && (
+                <p>
+                  Your workload may benefit from
+                  negotiated pricing or committed
+                  capacity options through providers
+                  such as Meterline, subject to
+                  eligibility and actual contract terms.
+                </p>
+              )}
+
+              {result.monthlySavings >= 0 &&
+                result.monthlySavings < 50 && (
+                  <p>
+                    Estimated savings are limited.
+                    Consider reviewing token usage,
+                    model selection and request volume.
+                  </p>
+                )}
+
+              <p>
+                Evaluate model accuracy, latency,
+                reliability and task suitability
+                before migrating production workloads.
               </p>
-            )}
 
-            {result.monthlySavings < 50 && (
-              <p className="mt-4 text-slate-300">
-                This comparison offers limited savings.
-                Consider keeping your current model or
-                reviewing the recommended alternatives.
-              </p>
-            )}
-
-            <p className="mt-4 text-xs text-slate-400">
-              Automatic recommendations use rule-based
-              quality tiers. Manual model comparisons
-              are not restricted by these tiers.
-              Cache estimates assume successful hits
-              and exclude cache-write and storage charges.
-              Validate model quality, context limits
-              and current prices before switching.
-            </p>
+            </div>
 
           </div>
 
-        </div>
+          {/* Disclaimer */}
+
+          <div className="rounded-xl border border-slate-800 bg-slate-950 p-4 text-xs leading-relaxed text-slate-500">
+
+            All costs are estimates in USD based on
+            the configured model pricing catalog.
+            Actual provider charges, taxes, cache
+            behavior, usage limits and contract
+            discounts may differ. Recommendations
+            are heuristic and do not guarantee
+            equivalent model quality or savings.
+
+          </div>
+
+        </section>
       )}
 
     </div>
