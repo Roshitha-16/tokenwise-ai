@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { AI_MODELS } from "../lib/models";
 import { optimizeWorkload } from "../lib/cost-engine";
 import RecommendationPanel from "./RecommendationPanel";
+import SaveReportButton from "./SaveReportButton";
 import AIWorkloadInput, {
   type ExtractedWorkload,
 } from "./AIWorkloadInput";
@@ -985,6 +986,12 @@ export default function WorkloadCalculator() {
           <RecommendationPanel
             workload={workload}
             currentModel={currentModel}
+          />
+
+          <SaveReportButton
+            key={JSON.stringify([workload, alternativeModel.id])}
+            workload={workload}
+            alternativeModelId={alternativeModel.id}
           />
 
           {/* Business Insights */}
