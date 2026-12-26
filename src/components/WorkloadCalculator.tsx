@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import { AI_MODELS } from "../lib/models";
 import { optimizeWorkload } from "../lib/cost-engine";
+import RecommendationPanel from "./RecommendationPanel";
 
 import type {
   Workload,
@@ -105,23 +106,25 @@ export default function WorkloadCalculator() {
       currency: "USD",
     });
 
+  // Build workload from form values.
+  const workload: Workload = {
+    id: "1",
+    name: "My AI workload",
+    provider: currentModel.provider,
+    modelId: currentModel.id,
+    requestsPerMonth: form.requests,
+    inputTokens: form.inputTokens,
+    outputTokens: form.outputTokens,
+    taskType: form.taskType,
+    quality: form.quality,
+    repeatedPrefixPercent: form.cachePercent,
+    batchablePercent: form.batchPercent,
+  };
+
+  // Calculate optimization report.
   function calculate() {
     try {
       setError("");
-
-      const workload: Workload = {
-        id: "1",
-        name: "My AI workload",
-        provider: currentModel.provider,
-        modelId: currentModel.id,
-        requestsPerMonth: form.requests,
-        inputTokens: form.inputTokens,
-        outputTokens: form.outputTokens,
-        taskType: form.taskType,
-        quality: form.quality,
-        repeatedPrefixPercent: form.cachePercent,
-        batchablePercent: form.batchPercent,
-      };
 
       const report = optimizeWorkload(
         workload,
@@ -147,8 +150,9 @@ export default function WorkloadCalculator() {
       </h3>
 
       <p className="mt-2 text-sm text-slate-400">
-        Compare AI models and explore caching and batch
-        processing savings.
+        Compare AI models, discover optimization
+        opportunities and explore intelligent
+        recommendations.
       </p>
 
       <form
@@ -632,14 +636,6 @@ export default function WorkloadCalculator() {
                 label: "Batch Processing",
                 value: result.batchSavings,
               },
-              {
-                label: "Smart Routing",
-                value: result.routingSavings,
-              },
-              {
-                label: "Committed Capacity",
-                value: result.committedSavings,
-              },
             ].map((item) => (
               <div
                 key={item.label}
@@ -664,8 +660,9 @@ export default function WorkloadCalculator() {
             ))}
 
             <p className="mt-4 text-xs text-slate-400">
-              Routing and committed capacity calculations
-              are not implemented yet.
+              Smart routing and committed capacity are
+              calculated separately in the recommendation
+              dashboard below to avoid double-counting.
             </p>
 
           </div>
@@ -702,6 +699,13 @@ export default function WorkloadCalculator() {
 
           </div>
 
+          {/* Intelligent Recommendation Dashboard */}
+
+          <RecommendationPanel
+            currentModel={currentModel}
+            workload={workload}
+          />
+
           {/* Optimization Insights */}
 
           <div className="mt-6 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-6">
@@ -728,16 +732,17 @@ export default function WorkloadCalculator() {
             {result.monthlySavings < 50 && (
               <p className="mt-4 text-slate-300">
                 This comparison offers limited savings.
-                Consider keeping your current model.
+                Consider keeping your current model or
+                reviewing the recommended alternatives.
               </p>
             )}
 
             <p className="mt-4 text-xs text-slate-400">
-              Task type and quality preferences are
-              collected but not yet enforced by the
-              recommendation engine. Cache estimates
-              assume successful hits and exclude
-              cache-write and storage charges.
+              Automatic recommendations use rule-based
+              quality tiers. Manual model comparisons
+              are not restricted by these tiers.
+              Cache estimates assume successful hits
+              and exclude cache-write and storage charges.
               Validate model quality, context limits
               and current prices before switching.
             </p>
