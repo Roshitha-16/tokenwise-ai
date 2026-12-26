@@ -279,3 +279,32 @@ GitHub: https://github.com/Roshitha-16
 ---
 
 TokenWise AI — Smarter AI decisions. Better cost efficiency.
+## Live Deployment
+
+Live Application:
+https://tokenwise-ai-mu.vercel.app/
+
+GitHub Repository:
+https://github.com/Roshitha-16/tokenwise-ai
+
+## Production Testing
+
+- Vercel production deployment: Passed
+- Gemini AI workload extraction: Passed
+- Workload calculator: Passed
+- Model recommendations: Passed
+- Smart routing simulation: Passed
+- Supabase report storage: Passed
+- Automated unit tests: 9/9 passed
+
+## Production Security
+
+- Server-side environment variables
+- Supabase Row Level Security
+- Zod input validation
+- Application-level rate limiting
+- Vercel Firewall rate limiting:
+  10 API requests per 60 seconds per IP address
+
+Email delivery is restricted to local demo mode.
+Cost estimates and model recommendations are illustrative.
