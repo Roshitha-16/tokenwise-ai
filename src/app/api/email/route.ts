@@ -1,3 +1,4 @@
+import { checkRateLimit } from "../../../lib/rate-limit";
 
 import { NextResponse } from "next/server";
 import { Resend } from "resend";
@@ -10,6 +11,11 @@ const emailSchema = z.object({
 });
 
 export async function POST(request: Request) {
+  const rate = checkRateLimit("email", 3, 60000);
+  if (!rate.allowed) {
+    return NextResponse.json({ error: "Too many requests. Please try again later." }, { status: 429, headers: { "Retry-After": String(rate.retryAfter) } });
+  }
+
   try {
     // Keep email sending restricted to local development.
     if (process.env.NODE_ENV !== "development") {

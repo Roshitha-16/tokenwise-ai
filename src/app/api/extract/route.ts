@@ -1,3 +1,4 @@
+import { checkRateLimit } from "../../../lib/rate-limit";
 
 import { NextResponse } from "next/server";
 import { GoogleGenAI } from "@google/genai";
@@ -65,6 +66,11 @@ const extractedSchema = z.object({
 });
 
 export async function POST(request: Request) {
+  const rate = checkRateLimit("extract", 5, 60000);
+  if (!rate.allowed) {
+    return NextResponse.json({ error: "Too many requests. Please try again later." }, { status: 429, headers: { "Retry-After": String(rate.retryAfter) } });
+  }
+
   try {
     const body = await request.json();
 
