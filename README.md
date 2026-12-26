@@ -308,3 +308,19 @@ https://github.com/Roshitha-16/tokenwise-ai
 
 Email delivery is restricted to local demo mode.
 Cost estimates and model recommendations are illustrative.
+## Lighthouse Audit
+
+Production website audit conducted on December 26, 2026.
+
+| Category | Score |
+|---|---:|
+| Performance | 99/100 |
+| Accessibility | 96/100 |
+| Best Practices | 100/100 |
+| SEO | 100/100 |
+| Agentic Browsing | 2/2 |
+
+All four primary Lighthouse categories scored above 90.
+
+Results represent a single Lighthouse audit and may vary
+depending on device, network and browser conditions.
